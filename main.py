@@ -33,17 +33,29 @@ logging.basicConfig(
 # ---------------------------------------------------------------------------
 # 常數定義
 # ---------------------------------------------------------------------------
-TYPE_VIDEO = '下載影片 (MP4)'
-TYPE_AUDIO = '僅下載音訊 (MP3)'
+TYPE_VIDEO = '下載影片'
+TYPE_AUDIO = '僅下載音訊'
 
-VIDEO_QUALITY_OPTIONS = ['1080p', '720p', '480p', '240p']
-AUDIO_QUALITY_OPTIONS = ['320k', '128k']
+VIDEO_QUALITY_OPTIONS = ['2160p', '1440p', '1080p', '720p', '480p', '240p']
+AUDIO_QUALITY_OPTIONS = ['320k', '192k', '128k']
+
+VIDEO_FORMAT_OPTIONS = ['MP4', 'MKV', 'WebM']
+AUDIO_FORMAT_OPTIONS = ['MP3', 'M4A', 'WAV']
 
 VIDEO_FORMATS = {
+    '2160p': 'bestvideo[height<=2160]+bestaudio/best[height<=2160]/best',
+    '1440p': 'bestvideo[height<=1440]+bestaudio/best[height<=1440]/best',
     '1080p': 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best',
     '720p':  'bestvideo[height<=720]+bestaudio/best[height<=720]/best',
     '480p':  'bestvideo[height<=480]+bestaudio/best[height<=480]/best',
     '240p':  'bestvideo[height<=240]+bestaudio/best[height<=240]/best',
+}
+
+# 音訊格式對應 FFmpeg codec 名稱
+AUDIO_CODEC_MAP = {
+    'MP3': 'mp3',
+    'M4A': 'm4a',
+    'WAV': 'wav',
 }
 
 THUMB_W, THUMB_H = 192, 108  # 16:9 縮圖尺寸
@@ -56,7 +68,7 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title('YouTube 影音擷取研究工具')
-        self.geometry('680x660')
+        self.geometry('720x660')
         self.resizable(False, False)
 
         ctk.set_appearance_mode('System')
@@ -76,8 +88,8 @@ class App(ctk.CTk):
 
         frame = ctk.CTkFrame(self, corner_radius=16)
         frame.grid(row=0, column=0, padx=24, pady=24, sticky='nsew')
-        frame.grid_columnconfigure(0, weight=3)
-        frame.grid_columnconfigure(1, weight=2)
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_columnconfigure(1, weight=1)
 
         # ── 標題 ──────────────────────────────────────────────────────
         ctk.CTkLabel(
@@ -143,43 +155,60 @@ class App(ctk.CTk):
         )
         self.info_duration.grid(row=1, column=1, padx=(4, 14), pady=(2, 14), sticky='nw')
 
-        # ── 類型 / 品質標籤 ───────────────────────────────────────────
-        ctk.CTkLabel(frame, text='下載類型', font=ctk.CTkFont(size=13)).grid(
-            row=3, column=0, padx=(20, 6), pady=(0, 4), sticky='w')
-        ctk.CTkLabel(frame, text='品質選擇', font=ctk.CTkFont(size=13)).grid(
-            row=3, column=1, padx=(6, 20), pady=(0, 4), sticky='w')
+        # ── 選項區（3 欄子框架：類型 / 畫質 / 格式）─────────────────────
+        opts_frame = ctk.CTkFrame(frame, fg_color='transparent')
+        opts_frame.grid(row=3, column=0, columnspan=2, padx=20, pady=(0, 10), sticky='ew')
+        opts_frame.grid_columnconfigure(0, weight=1)
+        opts_frame.grid_columnconfigure(1, weight=1)
+        opts_frame.grid_columnconfigure(2, weight=1)
 
-        # ── 類型 / 品質下拉選單 ────────────────────────────────────────
+        ctk.CTkLabel(opts_frame, text='下載類型', font=ctk.CTkFont(size=13)).grid(
+            row=0, column=0, padx=(0, 4), pady=(0, 4), sticky='w')
+        ctk.CTkLabel(opts_frame, text='畫質 / 音質', font=ctk.CTkFont(size=13)).grid(
+            row=0, column=1, padx=4, pady=(0, 4), sticky='w')
+        ctk.CTkLabel(opts_frame, text='輸出格式', font=ctk.CTkFont(size=13)).grid(
+            row=0, column=2, padx=(4, 0), pady=(0, 4), sticky='w')
+
         self.type_var = ctk.StringVar(value=TYPE_VIDEO)
         self.type_menu = ctk.CTkOptionMenu(
-            frame,
+            opts_frame,
             values=[TYPE_VIDEO, TYPE_AUDIO],
             variable=self.type_var,
             command=self._on_type_change,
             height=36,
             font=ctk.CTkFont(size=13),
         )
-        self.type_menu.grid(row=4, column=0, padx=(20, 6), pady=(0, 10), sticky='ew')
+        self.type_menu.grid(row=1, column=0, padx=(0, 4), sticky='ew')
 
-        self.quality_var = ctk.StringVar(value=VIDEO_QUALITY_OPTIONS[0])
+        self.quality_var = ctk.StringVar(value=VIDEO_QUALITY_OPTIONS[2])  # 預設 1080p
         self.quality_menu = ctk.CTkOptionMenu(
-            frame,
+            opts_frame,
             values=VIDEO_QUALITY_OPTIONS,
             variable=self.quality_var,
             height=36,
             font=ctk.CTkFont(size=13),
         )
-        self.quality_menu.grid(row=4, column=1, padx=(6, 20), pady=(0, 10), sticky='ew')
+        self.quality_menu.grid(row=1, column=1, padx=4, sticky='ew')
+
+        self.fmt_var = ctk.StringVar(value=VIDEO_FORMAT_OPTIONS[0])  # 預設 MP4
+        self.fmt_menu = ctk.CTkOptionMenu(
+            opts_frame,
+            values=VIDEO_FORMAT_OPTIONS,
+            variable=self.fmt_var,
+            height=36,
+            font=ctk.CTkFont(size=13),
+        )
+        self.fmt_menu.grid(row=1, column=2, padx=(4, 0), sticky='ew')
 
         # ── 警告標語 ──────────────────────────────────────────────────
         ctk.CTkLabel(
             frame,
-            text='⚠️ 提示：為確保相容性，強制輸出 MP4 可能會觸發重新轉檔，這會耗費較長的時間，請耐心等候。',
+            text='⚠️ 提示：若所選格式與原始流不同，FFmpeg 將觸發重新轉檔，耗時較長，請耐心等候。',
             font=ctk.CTkFont(size=11),
             text_color=('#9A6700', '#FFA500'),
             wraplength=600,
             justify='left',
-        ).grid(row=5, column=0, columnspan=2, padx=20, pady=(0, 12), sticky='w')
+        ).grid(row=4, column=0, columnspan=2, padx=20, pady=(0, 12), sticky='w')
 
         # ── 狀態標籤 ──────────────────────────────────────────────────
         self.status_label = ctk.CTkLabel(
@@ -188,12 +217,12 @@ class App(ctk.CTk):
             font=ctk.CTkFont(size=13),
             text_color='gray',
         )
-        self.status_label.grid(row=6, column=0, columnspan=2, padx=20, pady=(0, 6))
+        self.status_label.grid(row=5, column=0, columnspan=2, padx=20, pady=(0, 6))
 
         # ── 進度條 ────────────────────────────────────────────────────
         self.progress_bar = ctk.CTkProgressBar(frame, height=14)
         self.progress_bar.set(0)
-        self.progress_bar.grid(row=7, column=0, columnspan=2, padx=20, pady=(0, 14), sticky='ew')
+        self.progress_bar.grid(row=6, column=0, columnspan=2, padx=20, pady=(0, 14), sticky='ew')
 
         # ── 操作按鈕（並排） ──────────────────────────────────────────
         self.download_btn = ctk.CTkButton(
@@ -205,7 +234,7 @@ class App(ctk.CTk):
             hover_color=('#27AE60', '#1E8449'),
             command=self._start_download,
         )
-        self.download_btn.grid(row=8, column=0, padx=(20, 6), pady=(0, 24), sticky='ew')
+        self.download_btn.grid(row=7, column=0, padx=(20, 6), pady=(0, 24), sticky='ew')
 
         self.stop_btn = ctk.CTkButton(
             frame,
@@ -217,18 +246,25 @@ class App(ctk.CTk):
             state='disabled',
             command=self._stop_download,
         )
-        self.stop_btn.grid(row=8, column=1, padx=(6, 20), pady=(0, 24), sticky='ew')
+        self.stop_btn.grid(row=7, column=1, padx=(6, 20), pady=(0, 24), sticky='ew')
 
     # ------------------------------------------------------------------
-    # 類型切換：更新品質選單
+    # 類型切換：同步更新畫質與格式選單
     # ------------------------------------------------------------------
     def _on_type_change(self, choice: str):
         if choice == TYPE_VIDEO:
-            opts = VIDEO_QUALITY_OPTIONS
+            quality_opts = VIDEO_QUALITY_OPTIONS
+            fmt_opts = VIDEO_FORMAT_OPTIONS
+            default_quality = VIDEO_QUALITY_OPTIONS[2]   # 1080p
         else:
-            opts = AUDIO_QUALITY_OPTIONS
-        self.quality_menu.configure(values=opts)
-        self.quality_var.set(opts[0])
+            quality_opts = AUDIO_QUALITY_OPTIONS
+            fmt_opts = AUDIO_FORMAT_OPTIONS
+            default_quality = AUDIO_QUALITY_OPTIONS[0]  # 320k
+
+        self.quality_menu.configure(values=quality_opts)
+        self.quality_var.set(default_quality)
+        self.fmt_menu.configure(values=fmt_opts)
+        self.fmt_var.set(fmt_opts[0])
 
     # ------------------------------------------------------------------
     # Thread-safe UI 更新工具
@@ -247,12 +283,14 @@ class App(ctk.CTk):
                 self.preview_btn.configure(state='disabled')
                 self.type_menu.configure(state='disabled')
                 self.quality_menu.configure(state='disabled')
+                self.fmt_menu.configure(state='disabled')
             else:
                 self.download_btn.configure(state='normal')
                 self.stop_btn.configure(state='disabled')
                 self.preview_btn.configure(state='normal')
                 self.type_menu.configure(state='normal')
                 self.quality_menu.configure(state='normal')
+                self.fmt_menu.configure(state='normal')
         self.after(0, _update)
 
     # ------------------------------------------------------------------
@@ -322,31 +360,35 @@ class App(ctk.CTk):
     # ------------------------------------------------------------------
     # 下載邏輯（背景執行緒）
     # ------------------------------------------------------------------
-    def _do_download(self, url: str, download_type: str, quality: str):
+    def _do_download(self, url: str, download_type: str, quality: str, fmt: str):
         try:
             if download_type == TYPE_VIDEO:
+                container = fmt.lower()
                 outtmpl = os.path.join(DOWNLOAD_DIR, f'%(title)s_{quality}.%(ext)s')
                 ydl_opts = {
                     'format': VIDEO_FORMATS[quality],
                     'outtmpl': outtmpl,
                     'ffmpeg_location': BASE_DIR,
-                    'merge_output_format': 'mp4',
+                    'merge_output_format': container,
                     'progress_hooks': [self._progress_hook],
                     'quiet': True,
                     'no_warnings': True,
                 }
             else:
+                codec = AUDIO_CODEC_MAP[fmt]
                 bitrate = quality.replace('k', '')
                 outtmpl = os.path.join(DOWNLOAD_DIR, f'%(title)s_{quality}.%(ext)s')
+                postprocessor = {
+                    'key': 'FFmpegExtractAudio',
+                    'preferredcodec': codec,
+                }
+                if codec != 'wav':  # WAV 為無損，不需設定位元率
+                    postprocessor['preferredquality'] = bitrate
                 ydl_opts = {
                     'format': 'bestaudio/best',
                     'outtmpl': outtmpl,
                     'ffmpeg_location': BASE_DIR,
-                    'postprocessors': [{
-                        'key': 'FFmpegExtractAudio',
-                        'preferredcodec': 'mp3',
-                        'preferredquality': bitrate,
-                    }],
+                    'postprocessors': [postprocessor],
                     'progress_hooks': [self._progress_hook],
                     'quiet': True,
                     'no_warnings': True,
@@ -366,7 +408,7 @@ class App(ctk.CTk):
                 self._set_status('⏹ 下載已停止', color='#E74C3C')
                 self._set_progress(0)
             else:
-                logging.error('下載失敗 url=%s quality=%s\n%s', url, quality, str(e), exc_info=True)
+                logging.error('下載失敗 url=%s quality=%s fmt=%s\n%s', url, quality, fmt, str(e), exc_info=True)
                 self._set_status(f'❌ 擷取失敗：{e}', color='#E74C3C')
         finally:
             self._set_downloading(False)
@@ -383,6 +425,7 @@ class App(ctk.CTk):
         self._cancel_event.clear()
         download_type = self.type_var.get()
         quality = self.quality_var.get()
+        fmt = self.fmt_var.get()
 
         self._set_downloading(True)
         self._set_progress(0)
@@ -390,7 +433,7 @@ class App(ctk.CTk):
 
         threading.Thread(
             target=self._do_download,
-            args=(url, download_type, quality),
+            args=(url, download_type, quality, fmt),
             daemon=True,
         ).start()
 
