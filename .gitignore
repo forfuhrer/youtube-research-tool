@@ -1,0 +1,12 @@
+# PyInstaller 打包暫存檔
+build/
+dist/
+*.spec
+
+# 執行時產生
+downloads/
+error_log.txt
+
+# Python
+__pycache__/
+*.pyc
