@@ -33,28 +33,24 @@ logging.basicConfig(
 # ---------------------------------------------------------------------------
 # 常數定義
 # ---------------------------------------------------------------------------
-TYPE_VIDEO = '下載影片'
+TYPE_VIDEO = '下載影片 (MP4)'
 TYPE_AUDIO = '僅下載音訊'
 
-VIDEO_QUALITY_OPTIONS = ['2160p', '1440p', '1080p', '720p', '480p', '240p']
-AUDIO_QUALITY_OPTIONS = ['320k', '192k', '128k']
+VIDEO_QUALITY_OPTIONS = ['1080p', '720p', '480p', '240p']
 
-VIDEO_FORMAT_OPTIONS = ['MP4', 'MKV', 'WebM']
-AUDIO_FORMAT_OPTIONS = ['MP3', 'M4A', 'WAV']
+# 音訊品質選項：顯示名稱 → (codec, bitrate, 檔名後綴)
+AUDIO_QUALITY_OPTIONS = ['WAV (無損音質)', '320k (MP3)', '128k (MP3)']
+AUDIO_OPTS = {
+    'WAV (無損音質)': {'codec': 'wav',  'bitrate': None,  'suffix': 'WAV'},
+    '320k (MP3)':    {'codec': 'mp3',  'bitrate': '320', 'suffix': '320k'},
+    '128k (MP3)':    {'codec': 'mp3',  'bitrate': '128', 'suffix': '128k'},
+}
 
 VIDEO_FORMATS = {
-    '2160p': 'bestvideo[height<=2160]+bestaudio/best[height<=2160]/best',
-    '1440p': 'bestvideo[height<=1440]+bestaudio/best[height<=1440]/best',
     '1080p': 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best',
     '720p':  'bestvideo[height<=720]+bestaudio/best[height<=720]/best',
     '480p':  'bestvideo[height<=480]+bestaudio/best[height<=480]/best',
     '240p':  'bestvideo[height<=240]+bestaudio/best[height<=240]/best',
-}
-
-AUDIO_CODEC_MAP = {
-    'MP3': 'mp3',
-    'M4A': 'm4a',
-    'WAV': 'wav',
 }
 
 THUMB_W, THUMB_H = 192, 108  # 16:9 縮圖尺寸
@@ -67,16 +63,16 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title('YouTube 影音擷取研究工具')
-        self.geometry('720x740')
+        self.geometry('680x700')
         self.resizable(False, False)
 
         ctk.set_appearance_mode('System')
         ctk.set_default_color_theme('blue')
 
         self._cancel_event = threading.Event()
-        self._ctk_thumb = None    # 防止 CTkImage 被 GC 回收
-        self._batch_index = 0     # 目前下載的第幾個（供 progress_hook 顯示用）
-        self._batch_total = 0     # 本次批量總數
+        self._ctk_thumb = None   # 防止 CTkImage 被 GC 回收
+        self._batch_index = 0    # 供 progress_hook 顯示批量進度
+        self._batch_total = 0
 
         self._build_ui()
 
@@ -131,7 +127,7 @@ class App(ctk.CTk):
             frame, corner_radius=10,
             fg_color=('gray88', 'gray22'),
         )
-        preview_frame.grid(row=3, column=0, columnspan=2, padx=20, pady=(0, 12), sticky='ew')
+        preview_frame.grid(row=3, column=0, columnspan=2, padx=20, pady=(0, 14), sticky='ew')
         preview_frame.grid_columnconfigure(1, weight=1)
 
         self.thumb_label = ctk.CTkLabel(
@@ -162,60 +158,42 @@ class App(ctk.CTk):
         )
         self.info_duration.grid(row=1, column=1, padx=(4, 14), pady=(2, 14), sticky='nw')
 
-        # ── 選項區（3 欄子框架：下載類型 / 畫質 / 輸出格式）──────────
-        opts_frame = ctk.CTkFrame(frame, fg_color='transparent')
-        opts_frame.grid(row=4, column=0, columnspan=2, padx=20, pady=(0, 10), sticky='ew')
-        opts_frame.grid_columnconfigure(0, weight=1)
-        opts_frame.grid_columnconfigure(1, weight=1)
-        opts_frame.grid_columnconfigure(2, weight=1)
-
-        ctk.CTkLabel(opts_frame, text='下載類型', font=ctk.CTkFont(size=13)).grid(
-            row=0, column=0, padx=(0, 4), pady=(0, 4), sticky='w')
-        ctk.CTkLabel(opts_frame, text='畫質 / 音質', font=ctk.CTkFont(size=13)).grid(
-            row=0, column=1, padx=4, pady=(0, 4), sticky='w')
-        ctk.CTkLabel(opts_frame, text='輸出格式', font=ctk.CTkFont(size=13)).grid(
-            row=0, column=2, padx=(4, 0), pady=(0, 4), sticky='w')
+        # ── 選項設定區（下載類型 + 品質，並排）──────────────────────
+        ctk.CTkLabel(frame, text='下載類型', font=ctk.CTkFont(size=13)).grid(
+            row=4, column=0, padx=(20, 6), pady=(0, 4), sticky='w')
+        ctk.CTkLabel(frame, text='品質選擇', font=ctk.CTkFont(size=13)).grid(
+            row=4, column=1, padx=(6, 20), pady=(0, 4), sticky='w')
 
         self.type_var = ctk.StringVar(value=TYPE_VIDEO)
         self.type_menu = ctk.CTkOptionMenu(
-            opts_frame,
+            frame,
             values=[TYPE_VIDEO, TYPE_AUDIO],
             variable=self.type_var,
             command=self._on_type_change,
             height=36,
             font=ctk.CTkFont(size=13),
         )
-        self.type_menu.grid(row=1, column=0, padx=(0, 4), sticky='ew')
+        self.type_menu.grid(row=5, column=0, padx=(20, 6), pady=(0, 12), sticky='ew')
 
-        self.quality_var = ctk.StringVar(value=VIDEO_QUALITY_OPTIONS[2])  # 預設 1080p
+        self.quality_var = ctk.StringVar(value=VIDEO_QUALITY_OPTIONS[0])  # 預設 1080p
         self.quality_menu = ctk.CTkOptionMenu(
-            opts_frame,
+            frame,
             values=VIDEO_QUALITY_OPTIONS,
             variable=self.quality_var,
             height=36,
             font=ctk.CTkFont(size=13),
         )
-        self.quality_menu.grid(row=1, column=1, padx=4, sticky='ew')
-
-        self.fmt_var = ctk.StringVar(value=VIDEO_FORMAT_OPTIONS[0])  # 預設 MP4
-        self.fmt_menu = ctk.CTkOptionMenu(
-            opts_frame,
-            values=VIDEO_FORMAT_OPTIONS,
-            variable=self.fmt_var,
-            height=36,
-            font=ctk.CTkFont(size=13),
-        )
-        self.fmt_menu.grid(row=1, column=2, padx=(4, 0), sticky='ew')
+        self.quality_menu.grid(row=5, column=1, padx=(6, 20), pady=(0, 12), sticky='ew')
 
         # ── 警告標語 ──────────────────────────────────────────────────
         ctk.CTkLabel(
             frame,
-            text='⚠️ 提示：為確保相容性，強制輸出 MP4 可能會觸發重新轉檔，這會耗費較長的時間，請耐心等候。',
+            text='⚠️ 提示：為確保相容性，強制輸出 MP4 或轉換無損 WAV 可能會耗費較長的時間，請耐心等候。',
             font=ctk.CTkFont(size=11),
             text_color=('#9A6700', '#FFA500'),
-            wraplength=640,
+            wraplength=600,
             justify='left',
-        ).grid(row=5, column=0, columnspan=2, padx=20, pady=(0, 10), sticky='w')
+        ).grid(row=6, column=0, columnspan=2, padx=20, pady=(0, 10), sticky='w')
 
         # ── 狀態標籤 ──────────────────────────────────────────────────
         self.status_label = ctk.CTkLabel(
@@ -224,12 +202,12 @@ class App(ctk.CTk):
             font=ctk.CTkFont(size=13),
             text_color='gray',
         )
-        self.status_label.grid(row=6, column=0, columnspan=2, padx=20, pady=(0, 6))
+        self.status_label.grid(row=7, column=0, columnspan=2, padx=20, pady=(0, 6))
 
         # ── 進度條 ────────────────────────────────────────────────────
         self.progress_bar = ctk.CTkProgressBar(frame, height=14)
         self.progress_bar.set(0)
-        self.progress_bar.grid(row=7, column=0, columnspan=2, padx=20, pady=(0, 14), sticky='ew')
+        self.progress_bar.grid(row=8, column=0, columnspan=2, padx=20, pady=(0, 14), sticky='ew')
 
         # ── 操作按鈕（並排） ──────────────────────────────────────────
         self.download_btn = ctk.CTkButton(
@@ -241,7 +219,7 @@ class App(ctk.CTk):
             hover_color=('#27AE60', '#1E8449'),
             command=self._start_download,
         )
-        self.download_btn.grid(row=8, column=0, padx=(20, 6), pady=(0, 24), sticky='ew')
+        self.download_btn.grid(row=9, column=0, padx=(20, 6), pady=(0, 24), sticky='ew')
 
         self.stop_btn = ctk.CTkButton(
             frame,
@@ -253,7 +231,7 @@ class App(ctk.CTk):
             state='disabled',
             command=self._stop_download,
         )
-        self.stop_btn.grid(row=8, column=1, padx=(6, 20), pady=(0, 24), sticky='ew')
+        self.stop_btn.grid(row=9, column=1, padx=(6, 20), pady=(0, 24), sticky='ew')
 
     # ------------------------------------------------------------------
     # 工具：從多行輸入框取得非空網址清單
@@ -263,22 +241,18 @@ class App(ctk.CTk):
         return [u.strip() for u in content.splitlines() if u.strip()]
 
     # ------------------------------------------------------------------
-    # 類型切換：同步更新畫質與格式選單
+    # 類型切換：同步更新品質選單
     # ------------------------------------------------------------------
     def _on_type_change(self, choice: str):
         if choice == TYPE_VIDEO:
-            quality_opts = VIDEO_QUALITY_OPTIONS
-            fmt_opts = VIDEO_FORMAT_OPTIONS
-            default_quality = VIDEO_QUALITY_OPTIONS[2]   # 1080p
+            opts = VIDEO_QUALITY_OPTIONS
+            default = VIDEO_QUALITY_OPTIONS[0]   # 1080p
         else:
-            quality_opts = AUDIO_QUALITY_OPTIONS
-            fmt_opts = AUDIO_FORMAT_OPTIONS
-            default_quality = AUDIO_QUALITY_OPTIONS[0]  # 320k
+            opts = AUDIO_QUALITY_OPTIONS
+            default = AUDIO_QUALITY_OPTIONS[0]   # WAV (無損音質)
 
-        self.quality_menu.configure(values=quality_opts)
-        self.quality_var.set(default_quality)
-        self.fmt_menu.configure(values=fmt_opts)
-        self.fmt_var.set(fmt_opts[0])
+        self.quality_menu.configure(values=opts)
+        self.quality_var.set(default)
 
     # ------------------------------------------------------------------
     # Thread-safe UI 更新工具
@@ -297,14 +271,12 @@ class App(ctk.CTk):
                 self.preview_btn.configure(state='disabled')
                 self.type_menu.configure(state='disabled')
                 self.quality_menu.configure(state='disabled')
-                self.fmt_menu.configure(state='disabled')
             else:
                 self.download_btn.configure(state='normal')
                 self.stop_btn.configure(state='disabled')
                 self.preview_btn.configure(state='normal')
                 self.type_menu.configure(state='normal')
                 self.quality_menu.configure(state='normal')
-                self.fmt_menu.configure(state='normal')
         self.after(0, _update)
 
     # ------------------------------------------------------------------
@@ -317,7 +289,6 @@ class App(ctk.CTk):
             return
         self.after(0, lambda: self.preview_btn.configure(state='disabled'))
         self._set_status('正在載入影片資訊...', color='#1E90FF')
-        # 批量模式下僅預覽第一行
         threading.Thread(target=self._fetch_preview, args=(urls[0],), daemon=True).start()
 
     def _fetch_preview(self, url: str):
@@ -342,7 +313,7 @@ class App(ctk.CTk):
                 img = Image.open(io.BytesIO(resp.content)).convert('RGB')
                 img = img.resize((THUMB_W, THUMB_H), Image.LANCZOS)
                 ctk_img = CTkImage(light_image=img, dark_image=img, size=(THUMB_W, THUMB_H))
-                self._ctk_thumb = ctk_img  # 保留參照，防止 GC
+                self._ctk_thumb = ctk_img
                 self.after(0, lambda: self.thumb_label.configure(image=ctk_img, text=''))
 
             self.after(0, lambda: self.info_title.configure(text=title))
@@ -355,14 +326,12 @@ class App(ctk.CTk):
             self.after(0, lambda: self.preview_btn.configure(state='normal'))
 
     # ------------------------------------------------------------------
-    # 進度回呼（yt-dlp 從下載執行緒呼叫）
-    # 第一重停止防護：在此檢查 cancel_event，若觸發則拋出例外強制中斷
+    # 進度回呼（第一重停止防護）
     # ------------------------------------------------------------------
     def _progress_hook(self, d: dict):
         if self._cancel_event.is_set():
             raise Exception('使用者強制停止下載')
 
-        # 批量下載時在狀態中顯示 (x/n)
         batch_prefix = f'({self._batch_index}/{self._batch_total}) ' if self._batch_total > 1 else ''
 
         status = d.get('status')
@@ -375,18 +344,18 @@ class App(ctk.CTk):
                 self._set_status(f'{batch_prefix}下載中... {pct * 100:.1f}%', color='#1E90FF')
         elif status == 'finished':
             self._set_progress(1.0)
-            self._set_status(f'{batch_prefix}後置處理中（FFmpeg 合併/轉換）...', color='#FFA500')
+            self._set_status(f'{batch_prefix}後置處理中（FFmpeg）...', color='#FFA500')
 
     # ------------------------------------------------------------------
     # 下載邏輯（批量，背景執行緒）
     # ------------------------------------------------------------------
-    def _do_download(self, url_list: list[str], download_type: str, quality: str, fmt: str):
+    def _do_download(self, url_list: list[str], download_type: str, quality: str):
         total = len(url_list)
         self._batch_total = total
         failed_count = 0
 
         for index, url in enumerate(url_list):
-            # 第二重防護：進入每個新任務前先檢查 stop_event
+            # 第二重防護：進入每個新任務前先檢查
             if self._cancel_event.is_set():
                 break
 
@@ -397,28 +366,24 @@ class App(ctk.CTk):
 
             try:
                 if download_type == TYPE_VIDEO:
-                    container = fmt.lower()
                     outtmpl = os.path.join(DOWNLOAD_DIR, f'%(title)s_{quality}.%(ext)s')
                     ydl_opts = {
                         'format': VIDEO_FORMATS[quality],
                         'outtmpl': outtmpl,
                         'ffmpeg_location': BASE_DIR,
-                        'merge_output_format': container,
+                        'merge_output_format': 'mp4',
                         'noplaylist': True,
                         'progress_hooks': [self._progress_hook],
                         'quiet': True,
                         'no_warnings': True,
                     }
                 else:
-                    codec = AUDIO_CODEC_MAP[fmt]
-                    bitrate = quality.replace('k', '')
-                    outtmpl = os.path.join(DOWNLOAD_DIR, f'%(title)s_{quality}.%(ext)s')
-                    postprocessor = {
-                        'key': 'FFmpegExtractAudio',
-                        'preferredcodec': codec,
-                    }
-                    if codec != 'wav':
-                        postprocessor['preferredquality'] = bitrate
+                    opts = AUDIO_OPTS[quality]
+                    suffix = opts['suffix']
+                    outtmpl = os.path.join(DOWNLOAD_DIR, f'%(title)s_{suffix}.%(ext)s')
+                    postprocessor = {'key': 'FFmpegExtractAudio', 'preferredcodec': opts['codec']}
+                    if opts['bitrate']:
+                        postprocessor['preferredquality'] = opts['bitrate']
                     ydl_opts = {
                         'format': 'bestaudio/best',
                         'outtmpl': outtmpl,
@@ -433,7 +398,6 @@ class App(ctk.CTk):
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     ydl.download([url])
 
-                # 下載成功後如果取消信號已觸發（進度 hook 中拋出但被 yt-dlp 吞掉的情況）
                 if self._cancel_event.is_set():
                     break
 
@@ -441,27 +405,24 @@ class App(ctk.CTk):
                     self._set_status(f'✅ ({index + 1}/{total}) 完成，繼續下一個...', color='#2ECC71')
 
             except Exception as e:
-                # 若是使用者觸發停止，跳出批量迴圈
                 if self._cancel_event.is_set():
                     break
-                # 否則記錄錯誤並繼續下一個
                 failed_count += 1
                 logging.error(
-                    '下載失敗 url=%s quality=%s fmt=%s\n%s',
-                    url, quality, fmt, str(e), exc_info=True,
+                    '下載失敗 url=%s quality=%s\n%s',
+                    url, quality, str(e), exc_info=True,
                 )
-                self._set_status(
-                    f'⚠️ ({index + 1}/{total}) 失敗，跳過繼續...',
-                    color='#E67E22',
-                )
+                self._set_status(f'⚠️ ({index + 1}/{total}) 失敗，跳過繼續...', color='#E67E22')
 
-        # ── 批量結束後的總結狀態 ──
+        # ── 結束總結 ──
         if self._cancel_event.is_set():
             self._set_status('⏹ 下載已停止', color='#E74C3C')
             self._set_progress(0)
         elif failed_count == 0:
-            msg = f'✅ 全部完成！共 {total} 個' if total > 1 else '✅ 擷取完成！'
-            self._set_status(msg, color='#2ECC71')
+            self._set_status(
+                f'✅ 全部完成！共 {total} 個' if total > 1 else '✅ 擷取完成！',
+                color='#2ECC71',
+            )
         else:
             success = total - failed_count
             self._set_status(
@@ -483,14 +444,13 @@ class App(ctk.CTk):
         self._cancel_event.clear()
         download_type = self.type_var.get()
         quality = self.quality_var.get()
-        fmt = self.fmt_var.get()
 
         self._set_downloading(True)
         self._set_progress(0)
 
         threading.Thread(
             target=self._do_download,
-            args=(url_list, download_type, quality, fmt),
+            args=(url_list, download_type, quality),
             daemon=True,
         ).start()
 
